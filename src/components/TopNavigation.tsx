@@ -9,6 +9,7 @@ export function TopNavigation() {
     { id: 'explore', label: 'Explore Farm', icon: '🌾' },
     { id: 'presentation', label: 'Presentation', icon: '📊' },
     { id: 'systems', label: 'Farm Systems', icon: '⚙️' },
+    { id: 'calendar', label: 'Crop Calendar', icon: '📅' },
   ];
 
   return (

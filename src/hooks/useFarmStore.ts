@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import type { FarmLocation, CropField, Building, IrrigationChannel, GrowthStage, ViewMode, CameraState, PanelData, CropType } from '../types/farm';
-import { FARM_LOCATIONS, CROP_FIELDS, BUILDINGS, IRRIGATION_CHANNELS, FARM_STATS } from '../constants/farmData';
+import {
+  DEFAULT_CAMERA,
+  FARM_LOCATIONS,
+  CROP_FIELDS,
+  BUILDINGS,
+  IRRIGATION_CHANNELS,
+  FARM_STATS,
+} from '../constants/farmData';
 
 // Read initial view mode from URL
 function getInitialViewMode(): ViewMode {
@@ -59,8 +66,8 @@ interface FarmStore {
 }
 
 const DEFAULT_CAMERA_STATE: CameraState = {
-  position: [0, 80, 100],
-  target: [0, 0, 0],
+  position: [...DEFAULT_CAMERA.position],
+  target: [...DEFAULT_CAMERA.target],
   zoom: 1,
 };
 
@@ -130,7 +137,14 @@ export const useFarmStore = create<FarmStore>((set) => ({
     set((state) => ({
       cameraState: { ...state.cameraState, ...stateUpdate },
     })),
-  resetCamera: () => set({ cameraState: DEFAULT_CAMERA_STATE }),
+  resetCamera: () =>
+    set({
+      cameraState: {
+        ...DEFAULT_CAMERA_STATE,
+        position: [...DEFAULT_CAMERA_STATE.position],
+        target: [...DEFAULT_CAMERA_STATE.target],
+      },
+    }),
 
   // Panel
   panelData: { location: null, isOpen: false, selectedSystem: null },

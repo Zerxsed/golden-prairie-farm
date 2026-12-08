@@ -10,7 +10,7 @@ interface InfoPanelProps {
 }
 
 export function InfoPanel({ location, isOpen, onClose }: InfoPanelProps) {
-  const { growthStage, setGrowthStage, irrigationActive, toggleIrrigation, stats } = useFarmStore();
+  const { growthStage, setGrowthStage, irrigationActive, toggleIrrigation } = useFarmStore();
 
   if (!isOpen || !location) return null;
 

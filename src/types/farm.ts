@@ -2,6 +2,8 @@ export type CropType = 'rice' | 'maize' | 'wheat';
 
 export type GrowthStage = 'seedling' | 'growing' | 'mature' | 'harvest';
 
+export type EquipmentType = 'tractor' | 'combine' | 'grainCart' | 'sprayer' | 'planter';
+
 export interface FarmLocation {
   id: string;
   name: string;
@@ -56,7 +58,7 @@ export interface CameraState {
   zoom: number;
 }
 
-export type ViewMode = 'explore' | 'presentation' | 'systems';
+export type ViewMode = 'explore' | 'presentation' | 'systems' | 'calendar';
 
 export interface PanelData {
   location: FarmLocation | null;

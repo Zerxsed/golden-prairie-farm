@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { useMemo, useRef, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Environment, ContactShadows, Html } from '@react-three/drei';
+import { OrbitControls, ContactShadows, Html } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { Terrain, RicePaddy, IrrigationChannel, Road } from './Terrain';
 import { CropField } from './CropField';
 import { Building } from './Buildings';
 import { Equipment } from './Equipment';
-import type { FarmLocation, CropField as CropFieldType, Building as BuildingType, IrrigationChannel as IrrigationChannelType } from '../types/farm';
+import { MachineryDemo } from './AnimatedEquipment';
+import { FarmEnvironment } from './FarmEnvironment';
+import type { FarmLocation, CropField as CropFieldType } from '../types/farm';
 import {
-  FARM_LOCATIONS,
-  CROP_FIELDS,
-  BUILDINGS,
-  IRRIGATION_CHANNELS,
+  DEFAULT_CAMERA,
+  PARKED_EQUIPMENT,
+  ROAD_PATHS,
   TERRAIN_SIZE,
 } from '../constants/farmData';
 import { useFarmStore } from '../hooks/useFarmStore';
@@ -81,32 +83,25 @@ function LocationMarker({
 
 // Sky and lighting setup - PROFESSIONAL LIGHTING
 function SkyAndLighting() {
-  const { scene } = useThree();
-
-  useMemo(() => {
-    // Atmospheric fog for depth
-    scene.fog = new THREE.FogExp2('#A8D0E6', 0.0025);
-
-    // Sky gradient background
-    scene.background = new THREE.Color('#7EC8E8');
-  }, [scene]);
-
   return (
     <>
+      <color attach="background" args={['#8CCBE3']} />
+      <fogExp2 attach="fog" args={['#B7D7E3', 0.0017]} />
+
       {/* MAIN SUN - Primary directional light */}
       <directionalLight
-        position={[120, 180, 60]}
-        intensity={3.0}
+        position={[130, 190, 75]}
+        intensity={2.65}
         color="#FFF8E7"
         castShadow
-        shadow-mapSize-width={4096}
-        shadow-mapSize-height={4096}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
         shadow-camera-near={0.5}
-        shadow-camera-far={350}
-        shadow-camera-left={-130}
-        shadow-camera-right={130}
-        shadow-camera-top={130}
-        shadow-camera-bottom={-130}
+        shadow-camera-far={420}
+        shadow-camera-left={-138}
+        shadow-camera-right={138}
+        shadow-camera-top={138}
+        shadow-camera-bottom={-138}
         shadow-bias={-0.0002}
         shadow-normalBias={3.0}
         shadow-radius={4}
@@ -121,11 +116,11 @@ function SkyAndLighting() {
       />
 
       {/* AMBIENT - Base ambient */}
-      <ambientLight intensity={0.4} color="#FFF5E0" />
+      <ambientLight intensity={0.32} color="#FFF5E0" />
 
       {/* HEMISPHERE - Sky/ground bounce - using correct props */}
       <hemisphereLight
-        intensity={1.2}
+        intensity={0.92}
         color="#8FD3F4"
         groundColor="#4A3828"
       />
@@ -138,13 +133,6 @@ function SkyAndLighting() {
         castShadow={false}
       />
 
-      {/* Environment for reflections */}
-      <Environment
-        preset="sunset"
-        background={false}
-        ground={false}
-      />
-
       {/* Sky atmosphere sphere */}
       <SkyAtmosphere />
     </>
@@ -154,12 +142,23 @@ function SkyAndLighting() {
 // Procedural sky atmosphere - using primitive for custom shader
 function SkyAtmosphere() {
   const meshRef = useRef<THREE.Mesh | null>(null);
+  const geometry = useMemo(() => new THREE.SphereGeometry(700, 36, 18), []);
+  const material = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 1,
+        side: THREE.BackSide,
+        depthWrite: false,
+      }),
+    []
+  );
 
   useEffect(() => {
     if (!meshRef.current) return;
 
-    const material = meshRef.current.material as THREE.MeshBasicMaterial;
-    material.onBeforeCompile = (shader) => {
+    const atmosphereMaterial = meshRef.current.material as THREE.MeshBasicMaterial;
+    atmosphereMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.uSunPosition = { value: new THREE.Vector3(0.3, 0.6, 0.2).normalize() };
 
       shader.vertexShader = `
@@ -206,19 +205,19 @@ function SkyAtmosphere() {
         }
       `;
     };
-    material.needsUpdate = true;
-  }, []);
+    atmosphereMaterial.needsUpdate = true;
+
+    return () => {
+      geometry.dispose();
+      material.dispose();
+    };
+  }, [geometry, material]);
 
   return (
     <mesh
       ref={meshRef}
-      geometry={new THREE.SphereGeometry(500, 32, 16)}
-      material={new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 1,
-        side: THREE.BackSide,
-        depthWrite: false,
-      })}
+      geometry={geometry}
+      material={material}
     />
   );
 }
@@ -229,10 +228,10 @@ function FarmContactShadows() {
     <>
       <ContactShadows
         position={[0, 0.015, 0]}
-        opacity={0.4}
+        opacity={0.32}
         scale={TERRAIN_SIZE}
-        blur={3}
-        far={60}
+        blur={2.6}
+        far={48}
         resolution={512}
         color="#1A1510"
       />
@@ -242,32 +241,33 @@ function FarmContactShadows() {
 
 // Camera Controller Component
 function CameraController() {
-  const { controls } = useThree();
+  const controlsRef = useRef<OrbitControlsImpl>(null);
+  const { camera } = useThree();
+  const cameraState = useFarmStore((state) => state.cameraState);
 
-  useFrame(() => {
-    // Type cast controls to OrbitControls
-    const orbitControls = controls as unknown as {
-      enableDamping: boolean;
-      dampingFactor: number;
-      enablePan: boolean;
-      minZoom: number;
-      maxZoom: number;
-      maxPolarAngle: number;
-      minPolarAngle: number;
-    };
+  useEffect(() => {
+    camera.position.set(...cameraState.position);
 
-    if (orbitControls) {
-      orbitControls.enableDamping = true;
-      orbitControls.dampingFactor = 0.05;
-      orbitControls.enablePan = true;
-      orbitControls.minZoom = 15;
-      orbitControls.maxZoom = 250;
-      orbitControls.maxPolarAngle = Math.PI / 2 - 0.03;
-      orbitControls.minPolarAngle = 0.12;
+    const controls = controlsRef.current;
+    if (controls) {
+      controls.target.set(...cameraState.target);
+      controls.update();
     }
-  });
+  }, [camera, cameraState]);
 
-  return null;
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      makeDefault
+      enableDamping
+      dampingFactor={0.05}
+      enablePan
+      minDistance={15}
+      maxDistance={340}
+      maxPolarAngle={Math.PI / 2 - 0.03}
+      minPolarAngle={0.12}
+    />
+  );
 }
 
 export function FarmScene() {
@@ -278,7 +278,6 @@ export function FarmScene() {
     irrigationChannels,
     selectedLocation,
     irrigationActive,
-    viewMode,
   } = useFarmStore();
 
   const handleLocationClick = (location: FarmLocation) => {
@@ -291,15 +290,21 @@ export function FarmScene() {
     if (location) handleLocationClick(location);
   };
 
-  const handleBuildingClick = (building: BuildingType) => {
-    const location = locations.find((l) => l.id === building.id.replace(/-?\d+$/, ''));
-    if (location) handleLocationClick(location);
-  };
-
   return (
     <group name="farm-scene">
       {/* Terrain */}
       <Terrain />
+
+      {/* Roads, aprons, fences, tree lines, and water-control details */}
+      {ROAD_PATHS.map((road) => (
+        <Road
+          key={road.id}
+          points={road.points}
+          width={road.width}
+          surface={road.surface}
+        />
+      ))}
+      <FarmEnvironment />
 
       {/* Rice Paddies - with water animation */}
       {cropFields
@@ -312,7 +317,7 @@ export function FarmScene() {
               isActive={irrigationActive}
             />
             <CropField
-              field={field}
+              field={{ ...field, position: [0, 0, 0] as [number, number, number] }}
               highlighted={selectedLocation?.cropType === 'rice'}
               onClick={() => handleFieldClick(field)}
             />
@@ -353,35 +358,6 @@ export function FarmScene() {
         />
       ))}
 
-      {/* Roads */}
-      <Road
-        points={[
-          [-60, 0, 60],
-          [-30, 0, 30],
-          [0, 0, 0],
-          [30, 0, -30],
-          [60, 0, -60],
-          [60, 0, 60],
-          [-60, 0, 60],
-        ]}
-        width={4.5}
-      />
-      <Road
-        points={[
-          [-60, 0, -60],
-          [0, 0, -60],
-          [60, 0, -60],
-        ]}
-        width={4.5}
-      />
-      <Road
-        points={[
-          [0, 0, -60],
-          [0, 0, 60],
-        ]}
-        width={4.5}
-      />
-
       {/* Buildings */}
       {buildings.map((building) => (
         <Building
@@ -393,14 +369,15 @@ export function FarmScene() {
         />
       ))}
 
-      {/* Equipment - placed naturally around storage area */}
-      <Equipment type="tractor" position={[32, 0, -52]} rotation={[0, Math.PI / 3.5, 0]} />
-      <Equipment type="combine" position={[38, 0, -52]} rotation={[0, Math.PI / 3.5, 0]} />
-      <Equipment type="grainCart" position={[44, 0, -52]} rotation={[0, Math.PI / 3.5, 0]} />
-      <Equipment type="sprayer" position={[18, 0, -52]} rotation={[0, Math.PI / 3.5, 0]} />
-      <Equipment type="planter" position={[12, 0, -52]} rotation={[0, Math.PI / 3.5, 0]} />
-      <Equipment type="tractor" position={[-58, 0, 42]} rotation={[0, -Math.PI / 4, 0]} />
-      <Equipment type="combine" position={[-52, 0, 42]} rotation={[0, -Math.PI / 4, 0]} />
+      {/* Equipment is staged in marked bays beside the workshop and shed. */}
+      {PARKED_EQUIPMENT.map((machine) => (
+        <Equipment
+          key={machine.id}
+          type={machine.type}
+          position={machine.position}
+          rotation={machine.rotation}
+        />
+      ))}
 
       {/* Location Markers */}
       {locations.map((location) => (
@@ -411,6 +388,9 @@ export function FarmScene() {
           isSelected={selectedLocation?.id === location.id}
         />
       ))}
+
+      {/* Machinery Demo (animated equipment in presentation mode) */}
+      <MachineryDemo />
 
       {/* Lighting and Environment */}
       <SkyAndLighting />
@@ -424,11 +404,12 @@ export function FarmCanvas() {
   return (
     <Canvas
       camera={{
-        position: [0, 90, 110],
-        fov: 45,
+        position: DEFAULT_CAMERA.position,
+        fov: 50,
         near: 0.1,
-        far: 600,
+        far: 1200,
       }}
+      dpr={[1, 1.5]}
       shadows
       gl={{
         antialias: true,
@@ -437,14 +418,13 @@ export function FarmCanvas() {
         powerPreference: 'high-performance',
         stencil: false,
         depth: true,
-        logarithmicDepthBuffer: true,
       }}
       onCreated={(state) => {
-        state.gl.setClearColor('#7EC8E8', 1);
+        state.gl.setClearColor('#8CCBE3', 1);
         state.gl.shadowMap.enabled = true;
         state.gl.shadowMap.type = THREE.PCFSoftShadowMap;
         state.gl.toneMapping = THREE.ACESFilmicToneMapping;
-        state.gl.toneMappingExposure = 1.15;
+        state.gl.toneMappingExposure = 1.1;
         state.gl.outputColorSpace = THREE.SRGBColorSpace;
       }}
     >
